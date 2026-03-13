@@ -1,10 +1,8 @@
 import { useState, useRef, useCallback } from 'react'
 
 const PHASES = [
-  { key: 'understanding', label: '🧠 Understanding' },
-  { key: 'coding',        label: '✍️ Coding'        },
-  { key: 'executing',     label: '⚙️ Executing'    },
-  { key: 'explaining',    label: '💡 Insights'      },
+  { key: 'coding',    label: '✍️ Coding'    },
+  { key: 'executing', label: '⚙️ Executing' },
 ]
 
 const initialPhaseState = () =>
@@ -18,20 +16,18 @@ export default function Cell({
   onDelete,
   canDelete,
 }) {
-  const [phases,        setPhases]        = useState(initialPhaseState)
-  const [phaseContent,  setPhaseContent]  = useState({})
-  const [code,          setCode]          = useState('')
+  const [phases,    setPhases]    = useState(initialPhaseState)
+  const [code,      setCode]      = useState('')
   const [result,        setResult]        = useState(null)
   const [isRunning,     setIsRunning]     = useState(false)
   const [isDone,        setIsDone]        = useState(false)
   const [cellError,     setCellError]     = useState(null)
-  const [openPanels,    setOpenPanels]    = useState({ understanding: false, code: true })
+  const [openPanels,    setOpenPanels]    = useState({ code: true })
 
   const wsRef = useRef(null)
 
   const reset = () => {
     setPhases(initialPhaseState())
-    setPhaseContent({})
     setCode('')
     setResult(null)
     setIsDone(false)
@@ -56,12 +52,6 @@ export default function Cell({
       switch (msg.type) {
         case 'phase':
           setPhases((prev) => ({ ...prev, [msg.phase]: msg.status }))
-          if (msg.content) {
-            setPhaseContent((prev) => ({ ...prev, [msg.phase]: msg.content }))
-          }
-          if (msg.status === 'start' && msg.phase === 'understanding') {
-            setOpenPanels((prev) => ({ ...prev, understanding: true }))
-          }
           break
 
         case 'code_delta':
@@ -159,20 +149,8 @@ export default function Cell({
       )}
 
       {/* Output */}
-      {(code || result || phaseContent.understanding || phaseContent.explaining || cellError) && (
+      {(code || result || cellError) && (
         <div className="cell-output">
-
-          {/* Understanding panel */}
-          {phaseContent.understanding && (
-            <CollapsiblePanel
-              label="🧠 Understanding"
-              color="#6366f1"
-              open={openPanels.understanding}
-              onToggle={() => togglePanel('understanding')}
-            >
-              <p className="understanding-text">{phaseContent.understanding}</p>
-            </CollapsiblePanel>
-          )}
 
           {/* Code panel */}
           {code && (
@@ -226,14 +204,6 @@ export default function Cell({
               dangerouslySetInnerHTML={{ __html: html }}
             />
           ))}
-
-          {/* Explanation */}
-          {phaseContent.explaining && (
-            <div className="explanation">
-              <div className="explanation-label">💡 Insight</div>
-              {phaseContent.explaining}
-            </div>
-          )}
 
           {/* Connection / runtime error */}
           {cellError && (
