@@ -8,6 +8,8 @@ Endpoints:
 """
 
 import io
+import math
+import re
 import uuid
 
 import pandas as pd
@@ -31,6 +33,70 @@ app.add_middleware(
 
 # In-memory store (swap for Redis/S3 in production)
 _dataframes: dict[str, pd.DataFrame] = {}
+
+
+def _safe(val):
+    """Replace float NaN / Inf with None so the value is JSON-serialisable."""
+    if isinstance(val, float) and (math.isnan(val) or math.isinf(val)):
+        return None
+    return val
+
+
+_CURRENCY_RE = re.compile(r"^\s*[\-\(]?\s*\$?\s*[\d,]+\.?\d*\)?\s*$")
+_DIGITS_RE = re.compile(r"[\d]+\.?\d*")
+
+
+def _to_float(s: str) -> float:
+    """Parse currency / numeric strings like '$1,234.56', '- $32.40', '(122.40)'."""
+    s = str(s).strip()
+    negative = s.startswith("-") or s.startswith("(")
+    nums = _DIGITS_RE.findall(s)
+    if not nums:
+        return float("nan")
+    try:
+        # join to handle thousand-separated integers ("1,234" → ["1", "234"])
+        val = float("".join(nums))
+        return -val if negative else val
+    except ValueError:
+        return float("nan")
+
+
+def _parse_df(df: pd.DataFrame) -> pd.DataFrame:
+    """
+    Improve dtypes after raw CSV/Excel parsing:
+      - Currency/numeric strings ("$1,234.56", "- $32.40", "- 122.40") → float
+      - Object columns that look like dates → datetime
+      - Object columns that are purely numeric → numeric
+    """
+    df = df.copy()
+    for col in df.columns:
+        if not pd.api.types.is_string_dtype(df[col]):
+            continue
+
+        non_null = df[col].dropna()
+        if non_null.empty:
+            continue
+
+        # ── Currency detection ─────────────────────────────────────────────
+        if non_null.astype(str).str.match(_CURRENCY_RE).mean() > 0.8:
+            df[col] = df[col].map(_to_float)
+            continue
+
+        # ── Datetime detection ─────────────────────────────────────────────
+        try:
+            converted = pd.to_datetime(non_null.astype(str), infer_datetime_format=True)
+            if converted.notna().mean() > 0.8:
+                df[col] = pd.to_datetime(df[col], infer_datetime_format=True, errors="coerce")
+                continue
+        except Exception:
+            pass
+
+        # ── Numeric strings ────────────────────────────────────────────────
+        numeric = pd.to_numeric(df[col], errors="coerce")
+        if numeric.notna().sum() / max(len(non_null), 1) > 0.8:
+            df[col] = numeric
+
+    return df
 
 
 # ── Health ──────────────────────────────────────────────────────────────────────
@@ -57,6 +123,7 @@ async def upload_file(file: UploadFile = File(...)):
                 status_code=400,
                 content={"error": "Only CSV (.csv) and Excel (.xlsx / .xls) files are supported."},
             )
+        df = _parse_df(df)
     except Exception as exc:
         return JSONResponse(
             status_code=400,
@@ -77,14 +144,24 @@ async def upload_file(file: UploadFile = File(...)):
         }
         if pd.api.types.is_numeric_dtype(df[col]):
             non_null = df[col].dropna()
-            meta["min"] = float(non_null.min()) if len(non_null) else None
-            meta["max"] = float(non_null.max()) if len(non_null) else None
+            meta["min"] = _safe(float(non_null.min())) if len(non_null) else None
+            meta["max"] = _safe(float(non_null.max())) if len(non_null) else None
         else:
             meta["sample_values"] = df[col].dropna().astype(str).head(5).tolist()
         columns_info.append(meta)
 
-    # Safe JSON preview (replace NaN/Inf with None)
-    preview_df = df.head(10).where(pd.notnull(df.head(10)), other=None)
+    # Safe JSON preview — sanitise every cell value
+    def _serialize(v):
+        if isinstance(v, float) and (math.isnan(v) or math.isinf(v)):
+            return None
+        if hasattr(v, "isoformat"):  # datetime / Timestamp
+            return v.isoformat()
+        return v
+
+    preview = [
+        {k: _serialize(v) for k, v in row.items()}
+        for row in df.head(10).to_dict(orient="records")
+    ]
 
     return {
         "file_id": file_id,
@@ -92,7 +169,7 @@ async def upload_file(file: UploadFile = File(...)):
         "rows": len(df),
         "columns_count": len(df.columns),
         "columns": columns_info,
-        "preview": preview_df.to_dict(orient="records"),
+        "preview": preview,
     }
 
 

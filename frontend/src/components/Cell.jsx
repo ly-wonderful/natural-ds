@@ -15,14 +15,17 @@ export default function Cell({
   onQuestionChange,
   onDelete,
   canDelete,
+  isLast,
+  onDone,
 }) {
   const [phases,    setPhases]    = useState(initialPhaseState)
   const [code,      setCode]      = useState('')
+  const [guidance,  setGuidance]  = useState(null)
   const [result,        setResult]        = useState(null)
   const [isRunning,     setIsRunning]     = useState(false)
   const [isDone,        setIsDone]        = useState(false)
   const [cellError,     setCellError]     = useState(null)
-  const [openPanels,    setOpenPanels]    = useState({ code: true })
+  const [openPanels,    setOpenPanels]    = useState({ code: false })
 
   const wsRef = useRef(null)
 
@@ -30,6 +33,7 @@ export default function Cell({
     setPhases(initialPhaseState())
     setCode('')
     setResult(null)
+    setGuidance(null)
     setIsDone(false)
     setCellError(null)
   }
@@ -62,10 +66,15 @@ export default function Cell({
           setResult(msg)
           break
 
+        case 'guidance':
+          setGuidance(msg.content)
+          break
+
         case 'done':
           setIsDone(true)
           setIsRunning(false)
           ws.close()
+          if (isLast) onDone()
           break
 
         case 'error':
@@ -87,7 +96,7 @@ export default function Cell({
     ws.onclose = () => {
       setIsRunning(false)
     }
-  }, [question, fileId, isRunning])
+  }, [question, fileId, isRunning, isLast, onDone])
 
   const handleKeyDown = (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
@@ -169,11 +178,14 @@ export default function Cell({
             </CollapsiblePanel>
           )}
 
-          {/* Execution error */}
+          {/* Execution error + guidance */}
           {result?.error && (
             <div className="result-error">
               <div className="result-error-title">⚠ Execution Error</div>
-              <div className="result-error-msg">{result.error}</div>
+              {guidance
+                ? <div className="result-error-msg">{guidance}</div>
+                : <div className="result-error-msg">{result.error}</div>
+              }
             </div>
           )}
 

@@ -1,0 +1,8 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(.venv/Scripts/python.exe -c \"import pandas as pd; df = pd.read_csv\\(r'C:\\\\Users\\\\lywon\\\\Downloads\\\\trip_earnings_export_20260304.csv'\\); print\\(list\\(df.dtypes.items\\(\\)\\)[:10]\\); print\\(df['Total earnings'].head\\(5\\).tolist\\(\\)\\)\")",
+      "Bash(.venv/Scripts/python.exe -c \"\nimport pandas as pd, re, math, sys\nsys.path.insert\\(0, '.'\\)\nfrom main import _parse_df\n\ndf = pd.read_csv\\(r'C:\\\\Users\\\\lywon\\\\Downloads\\\\trip_earnings_export_20260304.csv'\\)\ndf2 = _parse_df\\(df\\)\n\nprint\\('Before -> After dtypes for currency cols:'\\)\nfor col in ['Total earnings', 'Trip price', 'Sales tax', '3-day discount']:\n    print\\(f'  {col!r}: {df[col].dtype} -> {df2[col].dtype}'\\)\n\nprint\\(\\)\nprint\\('Total earnings sum:', df2['Total earnings'].sum\\(\\)\\)\nprint\\('Sample values:', df2['Total earnings'].head\\(5\\).tolist\\(\\)\\)\n\")"
+    ]
+  }
+}

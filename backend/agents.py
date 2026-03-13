@@ -15,6 +15,13 @@ from executor import execute_code
 
 # ── System prompt ───────────────────────────────────────────────────────────────
 
+_GUIDANCE_SYSTEM = """You are a helpful data analysis assistant.
+The Python code generated to answer the user's question failed with an error.
+Explain in 2-3 plain-English sentences:
+1. What went wrong (without showing raw Python tracebacks).
+2. How the user should rephrase or adjust their question to get a correct result.
+Be concise and friendly."""
+
 _CODE_SYSTEM = """You are an expert Python data scientist.
 Generate clean, executable Python code that fulfils the user's request.
 
@@ -92,6 +99,25 @@ async def run_pipeline(websocket, df: pd.DataFrame, question: str) -> None:
 
         await send({"type": "result", **result})
         await send({"type": "phase", "phase": "executing", "status": "done"})
+
+        # ── Error guidance ─────────────────────────────────────────────────
+        if result.get("error"):
+            guidance_resp = await client.messages.create(
+                model="claude-haiku-4-5",
+                max_tokens=256,
+                system=_GUIDANCE_SYSTEM,
+                messages=[{
+                    "role": "user",
+                    "content": (
+                        f"User asked: {question}\n\n"
+                        f"Generated code:\n{full_code}\n\n"
+                        f"Error: {result['error']}\n"
+                        f"Traceback: {result.get('traceback', '')}"
+                    ),
+                }],
+            )
+            await send({"type": "guidance", "content": guidance_resp.content[0].text})
+
         await send({"type": "done"})
 
     except Exception as exc:

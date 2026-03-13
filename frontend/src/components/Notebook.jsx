@@ -18,6 +18,10 @@ export default function Notebook({ fileId }) {
     setCells((prev) => prev.length > 1 ? prev.filter((c) => c.id !== id) : prev)
   }, [])
 
+  const appendCell = useCallback(() => {
+    setCells((prev) => [...prev, makeCell()])
+  }, [])
+
   const updateQuestion = useCallback((id, question) => {
     setCells((prev) => prev.map((c) => c.id === id ? { ...c, question } : c))
   }, [])
@@ -40,6 +44,8 @@ export default function Notebook({ fileId }) {
           onQuestionChange={(q) => updateQuestion(cell.id, q)}
           onDelete={() => deleteCell(cell.id)}
           canDelete={cells.length > 1}
+          isLast={index === cells.length - 1}
+          onDone={appendCell}
         />
       ))}
     </div>
