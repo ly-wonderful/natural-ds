@@ -11,7 +11,7 @@ import traceback
 import anthropic
 import pandas as pd
 
-from executor import execute_code
+from executor import KernelSession
 
 # ── System prompt ───────────────────────────────────────────────────────────────
 
@@ -28,6 +28,7 @@ Generate clean, executable Python code that fulfils the user's request.
 STRICT RULES — follow exactly:
 - `df` is already loaded — never read from files.
 - Available: `pd` (pandas), `np` (numpy), `plt` (matplotlib.pyplot), `sns` (seaborn).
+- Variables from previous cells are already in scope — use them directly if relevant.
 - For every chart: create it, then call plt.show() so it is captured.
 - For tabular / numeric results: use print().
 - If you compute a result DataFrame, assign it to a variable named `result`.
@@ -35,7 +36,7 @@ STRICT RULES — follow exactly:
 - Add short inline comments explaining each step."""
 
 
-# ── Helper ──────────────────────────────────────────────────────────────────────
+# ── Helpers ──────────────────────────────────────────────────────────────────────
 
 def get_df_schema(df: pd.DataFrame) -> str:
     """Return column names and dtypes only — no actual data values sent to LLM."""
@@ -45,16 +46,29 @@ def get_df_schema(df: pd.DataFrame) -> str:
     return "\n".join(lines)
 
 
+def get_kernel_context(kernel: KernelSession) -> str:
+    """Build the full schema string, including user-defined variables from prior cells."""
+    df = kernel.namespace["df"]
+    schema = get_df_schema(df)
+
+    user_vars = kernel.get_user_vars()
+    if user_vars:
+        var_lines = "\n".join(f"  {name}: {type_name}" for name, type_name in user_vars.items())
+        schema += f"\n\nVariables already in scope from previous cells:\n{var_lines}"
+
+    return schema
+
+
 # ── Main pipeline ────────────────────────────────────────────────────────────────
 
-async def run_pipeline(websocket, df: pd.DataFrame, question: str) -> None:
+async def run_pipeline(websocket, kernel: KernelSession, question: str) -> None:
     """
     Two-phase pipeline:
-      1. LLM generates Python code (only schema is sent, never row data).
-      2. Code executes locally against the full DataFrame.
+      1. LLM generates Python code (only schema + prior variable names sent, never row data).
+      2. Code executes locally inside the persistent kernel namespace.
     """
     client = anthropic.AsyncAnthropic()
-    schema = get_df_schema(df)
+    schema = get_kernel_context(kernel)
 
     async def send(payload: dict) -> None:
         await websocket.send_json(payload)
@@ -95,7 +109,7 @@ async def run_pipeline(websocket, df: pd.DataFrame, question: str) -> None:
                     "label": "Executing code locally…"})
 
         loop = asyncio.get_event_loop()
-        result = await loop.run_in_executor(None, execute_code, full_code, df)
+        result = await loop.run_in_executor(None, kernel.execute, full_code)
 
         await send({"type": "result", **result})
         await send({"type": "phase", "phase": "executing", "status": "done"})

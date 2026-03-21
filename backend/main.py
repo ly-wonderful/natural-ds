@@ -19,6 +19,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from agents import run_pipeline
+from executor import KernelSession
 
 load_dotenv()
 
@@ -31,8 +32,8 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# In-memory store (swap for Redis/S3 in production)
-_dataframes: dict[str, pd.DataFrame] = {}
+# In-memory store: one persistent kernel per uploaded file (swap for Redis in production)
+_kernels: dict[str, KernelSession] = {}
 
 
 def _safe(val):
@@ -131,7 +132,7 @@ async def upload_file(file: UploadFile = File(...)):
         )
 
     file_id = str(uuid.uuid4())
-    _dataframes[file_id] = df
+    _kernels[file_id] = KernelSession(df)
 
     # Build per-column metadata
     columns_info = []
@@ -179,8 +180,8 @@ async def upload_file(file: UploadFile = File(...)):
 async def websocket_endpoint(websocket: WebSocket, file_id: str):
     await websocket.accept()
 
-    df = _dataframes.get(file_id)
-    if df is None:
+    kernel = _kernels.get(file_id)
+    if kernel is None:
         await websocket.send_json({
             "type": "error",
             "message": "File not found. Please upload a file first.",
@@ -195,7 +196,7 @@ async def websocket_endpoint(websocket: WebSocket, file_id: str):
             if not question:
                 await websocket.send_json({"type": "error", "message": "Empty question."})
                 continue
-            await run_pipeline(websocket, df, question)
+            await run_pipeline(websocket, kernel, question)
 
     except WebSocketDisconnect:
         pass
