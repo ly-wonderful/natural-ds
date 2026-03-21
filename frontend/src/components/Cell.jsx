@@ -1,8 +1,10 @@
 import { useState, useRef, useCallback } from 'react'
 
 const PHASES = [
-  { key: 'coding',    label: '✍️ Coding'    },
-  { key: 'executing', label: '⚙️ Executing' },
+  { key: 'understanding', label: '🧠 Understanding' },
+  { key: 'coding',        label: '✍️ Coding'        },
+  { key: 'executing',     label: '⚙️ Executing'     },
+  { key: 'insights',      label: '💡 Insights'      },
 ]
 
 const initialPhaseState = () =>
@@ -18,24 +20,27 @@ export default function Cell({
   isLast,
   onDone,
 }) {
-  const [phases,    setPhases]    = useState(initialPhaseState)
-  const [code,      setCode]      = useState('')
-  const [guidance,  setGuidance]  = useState(null)
+  const [phases,        setPhases]        = useState(initialPhaseState)
+  const [understanding, setUnderstanding] = useState('')
+  const [code,          setCode]          = useState('')
+  const [insight,       setInsight]       = useState('')
   const [result,        setResult]        = useState(null)
   const [isRunning,     setIsRunning]     = useState(false)
   const [isDone,        setIsDone]        = useState(false)
   const [cellError,     setCellError]     = useState(null)
-  const [openPanels,    setOpenPanels]    = useState({ code: false })
+  const [openPanels,    setOpenPanels]    = useState({ understanding: true, code: false })
 
   const wsRef = useRef(null)
 
   const reset = () => {
     setPhases(initialPhaseState())
+    setUnderstanding('')
     setCode('')
+    setInsight('')
     setResult(null)
-    setGuidance(null)
     setIsDone(false)
     setCellError(null)
+    setOpenPanels({ understanding: true, code: false })
   }
 
   const run = useCallback(() => {
@@ -43,7 +48,7 @@ export default function Cell({
     reset()
     setIsRunning(true)
 
-    const ws = new WebSocket(`ws://localhost:8000/ws/${fileId}`)
+    const ws = new WebSocket(`ws://${location.host}/ws/${fileId}`)
     wsRef.current = ws
 
     ws.onopen = () => {
@@ -56,18 +61,26 @@ export default function Cell({
       switch (msg.type) {
         case 'phase':
           setPhases((prev) => ({ ...prev, [msg.phase]: msg.status }))
+          // Auto-collapse understanding panel once done
+          if (msg.phase === 'understanding' && msg.status === 'done') {
+            setOpenPanels((prev) => ({ ...prev, understanding: false }))
+          }
+          break
+
+        case 'understanding_delta':
+          setUnderstanding((prev) => prev + msg.content)
           break
 
         case 'code_delta':
           setCode((prev) => prev + msg.content)
           break
 
-        case 'result':
-          setResult(msg)
+        case 'insight_delta':
+          setInsight((prev) => prev + msg.content)
           break
 
-        case 'guidance':
-          setGuidance(msg.content)
+        case 'result':
+          setResult(msg)
           break
 
         case 'done':
@@ -158,14 +171,25 @@ export default function Cell({
       )}
 
       {/* Output */}
-      {(code || result || cellError) && (
+      {(understanding || code || result || insight || cellError) && (
         <div className="cell-output">
+
+          {/* Understanding panel */}
+          {understanding && (
+            <CollapsiblePanel
+              label="🧠 Analysis Plan"
+              open={openPanels.understanding}
+              onToggle={() => togglePanel('understanding')}
+              badge={isRunning && phases.understanding === 'active' ? 'thinking…' : null}
+            >
+              <div className="understanding-text">{understanding}</div>
+            </CollapsiblePanel>
+          )}
 
           {/* Code panel */}
           {code && (
             <CollapsiblePanel
               label="📝 Generated Code"
-              color="#0891b2"
               open={openPanels.code}
               onToggle={() => togglePanel('code')}
               badge={isRunning && phases.coding === 'active' ? 'streaming…' : null}
@@ -178,14 +202,11 @@ export default function Cell({
             </CollapsiblePanel>
           )}
 
-          {/* Execution error + guidance */}
+          {/* Execution error */}
           {result?.error && (
             <div className="result-error">
               <div className="result-error-title">⚠ Execution Error</div>
-              {guidance
-                ? <div className="result-error-msg">{guidance}</div>
-                : <div className="result-error-msg">{result.error}</div>
-              }
+              <div className="result-error-msg">{result.error}</div>
             </div>
           )}
 
@@ -216,6 +237,16 @@ export default function Cell({
               dangerouslySetInnerHTML={{ __html: html }}
             />
           ))}
+
+          {/* Insights */}
+          {insight && (
+            <div className="explanation">
+              <div className="explanation-label">
+                💡 {result?.error ? 'Guidance' : 'Insights'}
+              </div>
+              <div>{insight}</div>
+            </div>
+          )}
 
           {/* Connection / runtime error */}
           {cellError && (
